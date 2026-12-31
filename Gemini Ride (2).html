@@ -1,0 +1,1399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#131314" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Gemini Ride — Minimalist Bike Computer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Leaflet Map CSS for Mini Google Maps View -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <style>
+    :root {
+      --bg-base: #131314;
+      --bg-surface: #1E1F20;
+      --bg-surface-hover: #282A2C;
+      --bg-pill: #282A2C;
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --text-primary: #E3E3E3;
+      --text-secondary: #9AA0A6;
+      --text-muted: #6E7378;
+      --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.25);
+      --track-bg: rgba(255, 255, 255, 0.07);
+      --grid-line: rgba(255, 255, 255, 0.05);
+      --gemini-blue: #4285F4;
+      --gemini-violet: #9B72CB;
+      --gemini-rose: #D96570;
+      --gemini-grad: linear-gradient(135deg, #4285F4 0%, #9B72CB 52%, #D96570 100%);
+      --status-green: #81C995;
+      --status-amber: #FDD663;
+      --status-red: #F28B82;
+    }
+
+    body.light-mode {
+      --bg-base: #F0F4F9;
+      --bg-surface: #FFFFFF;
+      --bg-surface-hover: #E9EEF6;
+      --bg-pill: #E4EBF5;
+      --border-subtle: rgba(0, 0, 0, 0.06);
+      --text-primary: #1F1F1F;
+      --text-secondary: #5F6368;
+      --text-muted: #80868B;
+      --shadow-card: 0 4px 20px rgba(60, 64, 67, 0.08);
+      --track-bg: rgba(0, 0, 0, 0.07);
+      --grid-line: rgba(0, 0, 0, 0.05);
+      --status-green: #188038;
+      --status-amber: #E37400;
+      --status-red: #D93025;
+    }
+
+    /* Ultra-Low Battery OLED Eco Mode */
+    body.eco-mode {
+      --bg-base: #000000;
+      --bg-surface: #0A0A0B;
+      --bg-surface-hover: #121214;
+      --bg-pill: #121214;
+      --border-subtle: rgba(255, 255, 255, 0.06);
+      --text-primary: #D0D0D0;
+      --text-secondary: #7A7E85;
+      --shadow-card: none;
+    }
+    body.eco-mode .surface-card {
+      box-shadow: none !important;
+    }
+    body.eco-mode .live-pulse {
+      animation: none !important;
+    }
+    body.eco-mode #ambient-glow {
+      display: none !important;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: 'Google Sans', 'Inter', system-ui, -apple-system, sans-serif;
+      min-height: 100dvh;
+      overscroll-behavior: none;
+      transition: background-color 0.28s ease, color 0.28s ease;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .surface-card {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      box-shadow: var(--shadow-card);
+      transition: background-color 0.25s ease, border-color 0.25s ease;
+    }
+
+    .pill-btn {
+      background-color: var(--bg-pill);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      transition: background-color 0.2s ease, transform 0.15s ease, opacity 0.2s ease;
+    }
+    .pill-btn:hover {
+      background-color: var(--bg-surface-hover);
+    }
+    .pill-btn:active {
+      transform: scale(0.96);
+    }
+
+    .gemini-grad-bg {
+      background: var(--gemini-grad);
+      color: #FFFFFF;
+      border: none;
+    }
+
+    .gemini-grad-text {
+      background: var(--gemini-grad);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    /* Subtle pulse for live recording status dot */
+    @keyframes softPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+    .live-pulse {
+      animation: softPulse 1.6s ease-in-out infinite;
+    }
+
+    /* Smooth SVG gauge arc */
+    #speed-arc {
+      transition: stroke-dashoffset 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Subtle custom scrollbar */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb {
+      background: var(--border-subtle);
+      border-radius: 999px;
+    }
+
+    /* Mini Google Maps Styling */
+    #mini-map {
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      background-color: var(--bg-base);
+    }
+    .leaflet-control-attribution,
+    .leaflet-control-zoom {
+      display: none !important;
+    }
+    /* Crisp Google Maps dark/light filter on Carto/OSM tiles */
+    body:not(.light-mode):not(.eco-mode) .map-tiles-google {
+      filter: invert(100%) hue-rotate(180deg) brightness(94%) contrast(92%) saturate(85%);
+    }
+    body.eco-mode .map-tiles-google {
+      filter: invert(100%) hue-rotate(180deg) brightness(72%) contrast(115%) grayscale(60%);
+    }
+    body.light-mode .map-tiles-google {
+      filter: saturate(105%) contrast(98%);
+    }
+
+    /* Custom Google Maps Blue Navigation Puck */
+    .gmaps-puck {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #4285F4;
+      border: 3px solid #FFFFFF;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45), 0 0 0 6px rgba(66, 133, 244, 0.25);
+    }
+    .gmaps-dest-pin {
+      width: 18px;
+      height: 18px;
+      border-radius: 50% 50% 50% 0;
+      background: #EA4335;
+      border: 2.5px solid #FFFFFF;
+      transform: rotate(-45deg);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+    }
+  </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-[100dvh] w-full overflow-x-hidden">
+
+  <!-- App Shell: Portrait-optimized phone frame on desktop, edge-to-edge on mobile -->
+  <div class="w-full max-w-[440px] min-h-[100dvh] md:min-h-[820px] md:h-[92dvh] md:max-h-[900px] md:rounded-[32px] md:border flex flex-col justify-between relative overflow-hidden"
+       style="background-color: var(--bg-base); border-color: var(--border-subtle);">
+
+    <!-- Subtle top ambient Gemini glow -->
+    <div id="ambient-glow" class="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[320px] h-[160px] rounded-full blur-3xl opacity-20"
+         style="background: var(--gemini-grad);"></div>
+
+    <!-- ================= HEADER BAR ================= -->
+    <header class="w-full px-4 pt-4 pb-3 flex items-center justify-between gap-2 relative z-10 shrink-0">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <!-- Signature Gemini 4-point Sparkle Icon -->
+        <div class="w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 surface-card" style="box-shadow: none;">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <linearGradient id="geminiSparkleGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#4285F4"/>
+                <stop offset="52%" stop-color="#9B72CB"/>
+                <stop offset="100%" stop-color="#D96570"/>
+              </linearGradient>
+            </defs>
+            <path d="M12 1.5C12.35 7.45 16.55 11.65 22.5 12C16.55 12.35 12.35 16.55 12 22.5C11.65 16.55 7.45 12.35 1.5 12C7.45 11.65 11.65 7.45 12 1.5Z" fill="url(#geminiSparkleGrad)"/>
+          </svg>
+        </div>
+
+        <div class="flex flex-col leading-tight min-w-0">
+          <span class="text-[15px] font-semibold tracking-tight truncate">Gemini Ride</span>
+          <div class="flex items-center gap-1.5 mt-0.5">
+            <span id="status-dot" class="w-1.5 h-1.5 rounded-full shrink-0" style="background-color: var(--text-muted);"></span>
+            <span id="status-label" class="text-[11px] font-medium truncate" style="color: var(--text-secondary);">GPS Ready</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Compact Header Pill Controls -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btn-eco" class="pill-btn px-2.5 py-1.5 rounded-full text-[11px] font-medium cursor-pointer" title="Low Battery OLED Eco Mode">
+          ECO
+        </button>
+        <button id="btn-sim" class="pill-btn px-2.5 py-1.5 rounded-full text-[11px] font-medium cursor-pointer" title="Indoor Simulation Mode">
+          SIM
+        </button>
+        <button id="btn-ble" class="pill-btn px-2.5 py-1.5 rounded-full text-[11px] font-medium flex items-center gap-1 cursor-pointer" title="Bluetooth Sensors">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>
+          <span id="ble-badge-text">BLE</span>
+        </button>
+        <button id="btn-history" class="pill-btn w-8 h-8 rounded-full flex items-center justify-center cursor-pointer" title="Ride History" aria-label="Ride History">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+        </button>
+        <button id="btn-theme" class="pill-btn w-8 h-8 rounded-full flex items-center justify-center cursor-pointer" title="Toggle Light/Dark Theme" aria-label="Toggle Theme">
+          <svg id="icon-sun" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg id="icon-moon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ================= MAIN SCROLLABLE CONTENT ================= -->
+    <main class="flex-1 px-4 pb-3 flex flex-col gap-3 overflow-y-auto relative z-10">
+
+      <!-- 1. HERO SPEED GAUGE CARD -->
+      <section class="surface-card rounded-[28px] px-5 pt-4 pb-5 flex flex-col items-center relative overflow-hidden">
+        <!-- Unit toggle & Wake Lock indicator in card corners -->
+        <div class="w-full flex items-center justify-between mb-1">
+          <button id="btn-wakelock" class="text-[11px] font-medium flex items-center gap-1 cursor-pointer hover:opacity-80 transition" style="color: var(--text-secondary);" title="Keep Screen Awake">
+            <span id="wakelock-dot" class="w-1.5 h-1.5 rounded-full" style="background-color: var(--text-muted);"></span>
+            <span>Awake</span>
+          </button>
+          <button id="btn-units" class="pill-btn px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer">
+            <span id="label-unit-toggle">km/h</span>
+          </button>
+        </div>
+
+        <!-- Semicircular SVG Arc Gauge -->
+        <div class="relative w-full max-w-[260px] aspect-[260/162] flex items-end justify-center -mt-2">
+          <svg class="w-full h-full overflow-visible" viewBox="0 0 260 165">
+            <defs>
+              <linearGradient id="arcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#4285F4"/>
+                <stop offset="50%" stop-color="#9B72CB"/>
+                <stop offset="100%" stop-color="#D96570"/>
+              </linearGradient>
+            </defs>
+            <!-- Background Track Arc -->
+            <path d="M 28 148 A 104 104 0 0 1 232 148"
+                  fill="none"
+                  stroke="var(--track-bg)"
+                  stroke-width="12"
+                  stroke-linecap="round"/>
+            <!-- Animated Progress Arc -->
+            <path id="speed-arc"
+                  d="M 28 148 A 104 104 0 0 1 232 148"
+                  fill="none"
+                  stroke="url(#arcGrad)"
+                  stroke-width="12"
+                  stroke-linecap="round"
+                  stroke-dasharray="327"
+                  stroke-dashoffset="327"/>
+          </svg>
+
+          <!-- Centered Numeric Readout -->
+          <div class="absolute inset-0 flex flex-col items-center justify-end pb-2">
+            <div id="val-speed" class="tabular-nums font-semibold tracking-tight leading-none" style="font-size: clamp(3.6rem, 15vw, 4.4rem);">
+              0.0
+            </div>
+            <div id="unit-speed-hero" class="text-xs font-medium mt-1.5" style="color: var(--text-secondary);">
+              km/h
+            </div>
+          </div>
+        </div>
+
+        <!-- Subtle Max / Avg / Lap Pills -->
+        <div class="w-full flex items-center justify-center gap-2 mt-4 flex-wrap">
+          <div class="px-3 py-1.5 rounded-full text-[11px] font-medium flex items-center gap-1.5" style="background-color: var(--bg-pill);">
+            <span style="color: var(--text-secondary);">Avg</span>
+            <span id="val-avg" class="tabular-nums font-semibold">0.0</span>
+          </div>
+          <div class="px-3 py-1.5 rounded-full text-[11px] font-medium flex items-center gap-1.5" style="background-color: var(--bg-pill);">
+            <span style="color: var(--text-secondary);">Max</span>
+            <span id="val-max" class="tabular-nums font-semibold">0.0</span>
+          </div>
+          <div id="pill-laps" class="px-3 py-1.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 hidden" style="background-color: var(--bg-pill);">
+            <span style="color: var(--text-secondary);">Lap</span>
+            <span id="val-lap-count" class="tabular-nums font-semibold">1</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. MINI GOOGLE MAPS & OFFLINE NAVIGATION CARD -->
+      <section class="surface-card rounded-[24px] p-3.5 flex flex-col gap-2.5 min-h-[215px] flex-1">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="text-[11px] font-medium" style="color: var(--text-secondary);">Mini Maps</span>
+            <span id="net-badge" class="text-[10px] font-medium px-2 py-0.5 rounded-full" style="background-color: var(--bg-pill); color: var(--status-green);">Online</span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button id="btn-cache-map" class="pill-btn px-2.5 py-1 rounded-full text-[10px] font-medium cursor-pointer" title="Download surrounding map tiles for offline use">
+              Cache Area
+            </button>
+            <button id="btn-recenter" class="pill-btn px-2.5 py-1 rounded-full text-[10px] font-medium cursor-pointer" title="Center on current GPS location">
+              Center
+            </button>
+            <button id="btn-clear-pin" class="pill-btn px-2 py-1 rounded-full text-[10px] font-medium hidden cursor-pointer" style="color: var(--status-red);" title="Clear Destination">
+              ✕ Pin
+            </button>
+          </div>
+        </div>
+
+        <!-- Live Destination Navigation Banner (Visible when user taps a destination on map) -->
+        <div id="nav-banner" class="hidden px-3 py-2 rounded-2xl items-center justify-between gap-2 text-xs" style="background-color: var(--bg-pill);">
+          <div class="flex items-center gap-2 min-w-0">
+            <span id="nav-arrow" class="inline-block text-sm font-bold transition-transform duration-300" style="color: var(--gemini-blue);">↑</span>
+            <span id="nav-instruction" class="font-medium truncate">Head toward pin</span>
+          </div>
+          <span id="nav-dist" class="tabular-nums font-semibold shrink-0" style="color: var(--gemini-blue);">0.0 km</span>
+        </div>
+
+        <!-- Map Container -->
+        <div class="relative flex-1 w-full min-h-[155px] rounded-[18px] overflow-hidden" style="background-color: var(--bg-base); border: 1px solid var(--border-subtle);">
+          <div id="mini-map"></div>
+          <!-- Subtle helper hint -->
+          <div id="map-hint" class="absolute bottom-2 left-2.5 right-2.5 z-[400] pointer-events-none flex items-center justify-between text-[10px] px-2.5 py-1 rounded-full backdrop-blur-md" style="background: rgba(19,19,20,0.68); color: #E3E3E3;">
+            <span>Tap anywhere on map to set destination</span>
+            <span id="val-points" class="tabular-nums opacity-80">0 pts</span>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- ================= BOTTOM PILL ACTION BAR ================= -->
+    <footer class="w-full px-4 pt-2 pb-5 shrink-0 relative z-10">
+      <!-- Idle State -->
+      <div id="bar-idle" class="w-full">
+        <button id="btn-start" class="gemini-grad-bg w-full h-14 rounded-full font-semibold text-[15px] tracking-tight shadow-lg active:scale-[0.98] transition flex items-center justify-center gap-2 cursor-pointer">
+          <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          Start Ride
+        </button>
+      </div>
+
+      <!-- Active / Paused State -->
+      <div id="bar-active" class="w-full hidden items-center gap-2.5">
+        <button id="btn-lap" class="pill-btn h-14 px-5 rounded-full font-medium text-sm shrink-0 cursor-pointer">
+          Lap
+        </button>
+        <button id="btn-pause-resume" class="gemini-grad-bg h-14 flex-1 rounded-full font-semibold text-sm shadow-lg active:scale-[0.98] transition cursor-pointer">
+          Pause
+        </button>
+        <button id="btn-finish" class="pill-btn h-14 px-5 rounded-full font-medium text-sm shrink-0 cursor-pointer" style="color: var(--status-red);">
+          Finish
+        </button>
+      </div>
+    </footer>
+
+    <!-- ================= MODAL: BLUETOOTH SENSORS ================= -->
+    <div id="modal-ble" class="fixed inset-0 z-50 hidden items-end md:items-center justify-center">
+      <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" data-close="modal-ble"></div>
+      <div class="relative w-full max-w-[440px] rounded-t-[28px] md:rounded-[28px] surface-card p-6 z-10 flex flex-col gap-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-semibold">Bluetooth Sensors</h2>
+            <p class="text-xs mt-0.5" style="color: var(--text-secondary);">Pair BLE Heart Rate or Speed/Cadence devices</p>
+          </div>
+          <button data-close="modal-ble" class="pill-btn w-8 h-8 rounded-full flex items-center justify-center text-sm cursor-pointer">✕</button>
+        </div>
+
+        <div id="ble-unsupported" class="hidden p-3.5 rounded-2xl text-xs leading-relaxed" style="background-color: var(--bg-pill); color: var(--text-secondary);">
+          Web Bluetooth isn't available in this browser. Open in <strong style="color: var(--text-primary);">Chrome on Android</strong> over HTTPS to pair physical sensors, or use <strong style="color: var(--text-primary);">SIM</strong> mode for simulated data.
+        </div>
+
+        <div class="flex flex-col gap-2.5">
+          <div class="p-4 rounded-2xl flex items-center justify-between gap-3" style="background-color: var(--bg-base); border: 1px solid var(--border-subtle);">
+            <div>
+              <div class="text-sm font-medium">Heart Rate Strap</div>
+              <div id="ble-hr-status" class="text-xs mt-0.5" style="color: var(--text-secondary);">Not connected (0x180D)</div>
+            </div>
+            <button id="btn-pair-hr" class="gemini-grad-bg px-4 py-2 rounded-full text-xs font-semibold cursor-pointer">Pair</button>
+          </div>
+
+          <div class="p-4 rounded-2xl flex items-center justify-between gap-3" style="background-color: var(--bg-base); border: 1px solid var(--border-subtle);">
+            <div>
+              <div class="text-sm font-medium">Speed & Cadence</div>
+              <div id="ble-csc-status" class="text-xs mt-0.5" style="color: var(--text-secondary);">Not connected (0x1816)</div>
+            </div>
+            <button id="btn-pair-csc" class="gemini-grad-bg px-4 py-2 rounded-full text-xs font-semibold cursor-pointer">Pair</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= MODAL: RIDE HISTORY ================= -->
+    <div id="modal-history" class="fixed inset-0 z-50 hidden items-end md:items-center justify-center">
+      <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" data-close="modal-history"></div>
+      <div class="relative w-full max-w-[440px] max-h-[80dvh] rounded-t-[28px] md:rounded-[28px] surface-card p-6 z-10 flex flex-col gap-4">
+        <div class="flex items-center justify-between shrink-0">
+          <div>
+            <h2 class="text-base font-semibold">Ride History</h2>
+            <p class="text-xs mt-0.5" style="color: var(--text-secondary);">Saved locally on your device</p>
+          </div>
+          <button data-close="modal-history" class="pill-btn w-8 h-8 rounded-full flex items-center justify-center text-sm cursor-pointer">✕</button>
+        </div>
+
+        <div id="history-list" class="flex-1 overflow-y-auto flex flex-col gap-2.5 pr-1">
+          <!-- Populated dynamically -->
+        </div>
+
+        <button id="btn-clear-history" class="pill-btn w-full py-2.5 rounded-full text-xs font-medium shrink-0 cursor-pointer" style="color: var(--text-secondary);">
+          Clear All Rides
+        </button>
+      </div>
+    </div>
+
+    <!-- ================= MODAL: FINISH RIDE SUMMARY ================= -->
+    <div id="modal-finish" class="fixed inset-0 z-50 hidden items-center justify-center p-4">
+      <div class="absolute inset-0 bg-black/65 backdrop-blur-sm" data-close="modal-finish"></div>
+      <div class="relative w-full max-w-[380px] rounded-[28px] surface-card p-6 z-10 flex flex-col gap-5">
+        <div class="text-center">
+          <h2 class="text-lg font-semibold">Finish Ride</h2>
+          <p class="text-xs mt-1" style="color: var(--text-secondary);">Save your session or export a .GPX file for Strava, OsmAnd, or OpenTracks.</p>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-center p-3.5 rounded-2xl" style="background-color: var(--bg-base); border: 1px solid var(--border-subtle);">
+          <div>
+            <div class="text-[11px]" style="color: var(--text-secondary);">Dist</div>
+            <div id="sum-dist" class="tabular-nums text-sm font-semibold mt-0.5">0.00 km</div>
+          </div>
+          <div>
+            <div class="text-[11px]" style="color: var(--text-secondary);">Time</div>
+            <div id="sum-time" class="tabular-nums text-sm font-semibold mt-0.5">00:00</div>
+          </div>
+          <div>
+            <div class="text-[11px]" style="color: var(--text-secondary);">Avg</div>
+            <div id="sum-avg" class="tabular-nums text-sm font-semibold mt-0.5">0.0</div>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <button id="btn-save-gpx" class="gemini-grad-bg w-full h-12 rounded-full text-sm font-semibold cursor-pointer">
+            Save & Export .GPX
+          </button>
+          <button id="btn-save-local" class="pill-btn w-full h-11 rounded-full text-sm font-medium cursor-pointer">
+            Save Locally
+          </button>
+          <div class="grid grid-cols-2 gap-2 mt-1">
+            <button id="btn-discard" class="py-2 rounded-full text-xs font-medium cursor-pointer" style="color: var(--status-red);">
+              Discard
+            </button>
+            <button data-close="modal-finish" class="py-2 rounded-full text-xs font-medium cursor-pointer" style="color: var(--text-secondary);">
+              Keep Riding
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= TOAST NOTIFICATION ================= -->
+    <div id="toast" class="fixed top-5 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full text-xs font-medium shadow-xl surface-card transition-all duration-200 opacity-0 pointer-events-none">
+      Ready
+    </div>
+
+  </div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <script>
+    // =========================================================================
+    // GEMINI RIDE — MINIMALIST BIKE COMPUTER WITH MINI GOOGLE MAPS & OFFLINE ECO
+    // =========================================================================
+
+    const STORAGE_KEY = 'gemini_ride_history_v1';
+    const TILE_CACHE_NAME = 'gemini-ride-map-tiles-v1';
+    const ARC_LENGTH = 327; // Semicircle path length for SVG gauge
+
+    const state = {
+      status: 'idle',        // 'idle' | 'recording' | 'paused'
+      simMode: false,
+      ecoMode: false,        // Low battery OLED + 3s GPS interval mode
+      units: 'metric',       // 'metric' | 'imperial'
+      lightMode: false,
+      autoFollowMap: true,
+
+      movingSeconds: 0,
+      totalSeconds: 0,
+      laps: 1,
+      timerInterval: null,
+      simInterval: null,
+      watchId: null,
+      wakeLock: null,
+
+      // Telemetry stored internally in metric
+      speedKmh: 0,
+      maxSpeedKmh: 0,
+      distanceKm: 0,
+      elevationGainM: 0,
+      altitudeM: null,
+      prevAltitudeM: null,
+      gradePct: 0,
+      accuracyM: null,
+      cadenceRpm: null,
+      hrBpm: null,
+      calories: 0,
+
+      // Trackpoints & Map State
+      trackpoints: [],
+      lastPoint: null,
+      simAngle: 0,
+      simLat: 14.9547, // Default simulation start (Baliwag, Bulacan)
+      simLon: 120.8965,
+      destPin: null,   // { lat, lon }
+
+      // BLE
+      bleHrConnected: false,
+      bleCscConnected: false,
+      lastCrankRevs: null,
+      lastCrankTime: null
+    };
+
+    let map = null;
+    let userMarker = null;
+    let destMarker = null;
+    let routePolyline = null;
+    let navGuideLine = null;
+
+    const el = (id) => document.getElementById(id);
+
+    // -------------------------------------------------------------------------
+    // TOAST HELPER (No alert())
+    // -------------------------------------------------------------------------
+    let toastTimer = null;
+    function showToast(msg) {
+      const t = el('toast');
+      t.textContent = msg;
+      t.style.opacity = '1';
+      t.style.transform = 'translate(-50%, 0)';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        t.style.opacity = '0';
+        t.style.transform = 'translate(-50%, -6px)';
+      }, 2400);
+    }
+
+    // -------------------------------------------------------------------------
+    // MATH, BEARING & FORMATTING
+    // -------------------------------------------------------------------------
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const toRad = (d) => (d * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) ** 2 +
+                Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+                Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function calculateBearing(lat1, lon1, lat2, lon2) {
+      const toRad = (d) => (d * Math.PI) / 180;
+      const toDeg = (r) => (r * 180) / Math.PI;
+      const y = Math.sin(toRad(lon2 - lon1)) * Math.cos(toRad(lat2));
+      const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+                Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lon2 - lon1));
+      return (toDeg(Math.atan2(y, x)) + 360) % 360;
+    }
+
+    function cardinalDirection(deg) {
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      return dirs[Math.round(deg / 45) % 8];
+    }
+
+    function fmtDuration(sec) {
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      const pad = (n) => String(n).padStart(2, '0');
+      return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+    }
+
+    const spdMult = () => (state.units === 'metric' ? 1 : 0.621371);
+    const distMult = () => (state.units === 'metric' ? 1 : 0.621371);
+    const eleMult = () => (state.units === 'metric' ? 1 : 3.28084);
+    const avgSpeedKmh = () => (state.movingSeconds > 0 ? state.distanceKm / (state.movingSeconds / 3600) : 0);
+
+    // -------------------------------------------------------------------------
+    // MINI GOOGLE MAPS + OFFLINE TILE CACHE LAYER
+    // -------------------------------------------------------------------------
+    function createOfflineTileLayer() {
+      const CachedTileLayer = L.TileLayer.extend({
+        createTile: function (coords, done) {
+          const tile = document.createElement('img');
+          tile.alt = '';
+          tile.setAttribute('role', 'presentation');
+          const url = this.getTileUrl(coords);
+
+          if ('caches' in window) {
+            caches.open(TILE_CACHE_NAME).then(async (cache) => {
+              const cached = await cache.match(url);
+              if (cached) {
+                const blob = await cached.blob();
+                tile.src = URL.createObjectURL(blob);
+                done(null, tile);
+                return;
+              }
+              if (navigator.onLine) {
+                try {
+                  const resp = await fetch(url, { mode: 'cors' });
+                  if (resp.ok) {
+                    cache.put(url, resp.clone());
+                    const blob = await resp.blob();
+                    tile.src = URL.createObjectURL(blob);
+                    done(null, tile);
+                    return;
+                  }
+                } catch (_) { /* Fall through to offline grid */ }
+              }
+              tile.src = makeOfflineFallbackTile(coords);
+              done(null, tile);
+            });
+          } else {
+            tile.src = url;
+            tile.onload = () => done(null, tile);
+            tile.onerror = () => { tile.src = makeOfflineFallbackTile(coords); done(null, tile); };
+          }
+          return tile;
+        }
+      });
+
+      return new CachedTileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 18,
+        className: 'map-tiles-google'
+      });
+    }
+
+    function makeOfflineFallbackTile(coords) {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#E8ECEF';
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = '#D5DCE2';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(0, 0, 256, 256);
+      ctx.fillStyle = '#9AA0A6';
+      ctx.font = '10px Inter, sans-serif';
+      ctx.fillText(`Offline z${coords.z}`, 10, 20);
+      return c.toDataURL();
+    }
+
+    function initMiniMap() {
+      map = L.map('mini-map', {
+        center: [state.simLat, state.simLon],
+        zoom: 15,
+        zoomControl: false,
+        attributionControl: false
+      });
+
+      createOfflineTileLayer().addTo(map);
+
+      const puckIcon = L.divIcon({
+        className: '',
+        html: '<div class="gmaps-puck"></div>',
+        iconSize: [22, 22],
+        iconAnchor: [11, 11]
+      });
+
+      userMarker = L.marker([state.simLat, state.simLon], { icon: puckIcon }).addTo(map);
+      routePolyline = L.polyline([], {
+        color: '#4285F4',
+        weight: 4.5,
+        opacity: 0.9,
+        lineJoin: 'round'
+      }).addTo(map);
+
+      navGuideLine = L.polyline([], {
+        color: '#9B72CB',
+        weight: 3,
+        dashArray: '6, 8',
+        opacity: 0.85
+      }).addTo(map);
+
+      // Disable auto-follow if user manually pans map
+      map.on('dragstart', () => { state.autoFollowMap = false; });
+
+      // Tap anywhere on Mini Map to set an offline-capable destination waypoint
+      map.on('click', (e) => {
+        setDestinationPin(e.latlng.lat, e.latlng.lng);
+      });
+
+      // Grab initial GPS position silently so map centers on user immediately
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition((pos) => {
+          const { latitude, longitude } = pos.coords;
+          state.simLat = latitude;
+          state.simLon = longitude;
+          map.setView([latitude, longitude], 15);
+          userMarker.setLatLng([latitude, longitude]);
+        }, () => {}, { enableHighAccuracy: false, timeout: 5000 });
+      }
+    }
+
+    function setDestinationPin(lat, lon) {
+      state.destPin = { lat, lon };
+      const destIcon = L.divIcon({
+        className: '',
+        html: '<div class="gmaps-dest-pin"></div>',
+        iconSize: [18, 18],
+        iconAnchor: [9, 18]
+      });
+
+      if (destMarker) destMarker.setLatLng([lat, lon]);
+      else destMarker = L.marker([lat, lon], { icon: destIcon }).addTo(map);
+
+      el('btn-clear-pin').classList.remove('hidden');
+      updateNavigationOverlay();
+      showToast('Destination pin set');
+    }
+
+    function clearDestinationPin() {
+      state.destPin = null;
+      if (destMarker) {
+        map.removeLayer(destMarker);
+        destMarker = null;
+      }
+      navGuideLine.setLatLngs([]);
+      el('btn-clear-pin').classList.add('hidden');
+      el('nav-banner').classList.add('hidden');
+      el('nav-banner').classList.remove('flex');
+    }
+
+    function updateNavigationOverlay() {
+      const currLatLng = userMarker ? userMarker.getLatLng() : null;
+      if (!state.destPin || !currLatLng) return;
+
+      const dKm = haversineKm(currLatLng.lat, currLatLng.lng, state.destPin.lat, state.destPin.lon);
+      const bearing = calculateBearing(currLatLng.lat, currLatLng.lng, state.destPin.lat, state.destPin.lon);
+      const card = cardinalDirection(bearing);
+
+      navGuideLine.setLatLngs([
+        [currLatLng.lat, currLatLng.lng],
+        [state.destPin.lat, state.destPin.lon]
+      ]);
+
+      el('nav-banner').classList.remove('hidden');
+      el('nav-banner').classList.add('flex');
+      el('nav-arrow').style.transform = `rotate(${bearing}deg)`;
+      el('nav-instruction').textContent = `Head ${card} (${Math.round(bearing)}°) to pin`;
+
+      const dispDist = dKm * distMult();
+      const unit = state.units === 'metric' ? 'km' : 'mi';
+      el('nav-dist').textContent = dispDist < 1 && state.units === 'metric'
+        ? `${Math.round(dKm * 1000)} m`
+        : `${dispDist.toFixed(2)} ${unit}`;
+    }
+
+    // Pre-cache surrounding map tiles (zoom 14 & 15) for offline riding
+    async function cacheSurroundingTiles() {
+      if (!navigator.onLine) return showToast('Connect online briefly to cache area');
+      if (!('caches' in window) || !map) return showToast('Cache storage unsupported');
+
+      const center = map.getCenter();
+      showToast('Caching nearby map tiles...');
+      const cache = await caches.open(TILE_CACHE_NAME);
+      const zooms = [14, 15];
+      const urls = [];
+
+      for (const z of zooms) {
+        const n = Math.pow(2, z);
+        const cx = Math.floor(((center.lng + 180) / 360) * n);
+        const latRad = (center.lat * Math.PI) / 180;
+        const cy = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n);
+
+        for (let dx = -2; dx <= 2; dx++) {
+          for (let dy = -2; dy <= 2; dy++) {
+            urls.push(`https://tile.openstreetmap.org/${z}/${cx + dx}/${cy + dy}.png`);
+          }
+        }
+      }
+
+      let saved = 0;
+      await Promise.all(urls.map(async (u) => {
+        try {
+          const resp = await fetch(u, { mode: 'cors' });
+          if (resp.ok) {
+            await cache.put(u, resp);
+            saved++;
+          }
+        } catch (_) {}
+      }));
+      showToast(`Cached ${saved} tiles for offline use`);
+    }
+
+    function updateNetworkBadge() {
+      const badge = el('net-badge');
+      if (navigator.onLine) {
+        badge.textContent = 'Online';
+        badge.style.color = 'var(--status-green)';
+      } else {
+        badge.textContent = 'Offline Ready';
+        badge.style.color = 'var(--status-amber)';
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // RENDER UI
+    // -------------------------------------------------------------------------
+    function render() {
+      const sm = spdMult();
+      const dm = distMult();
+      const em = eleMult();
+
+      const dispSpeed = state.speedKmh * sm;
+      const dispAvg = avgSpeedKmh() * sm;
+      const dispMax = state.maxSpeedKmh * sm;
+      const spdUnit = state.units === 'metric' ? 'km/h' : 'mph';
+
+      // Speed Hero & Arc Gauge
+      el('val-speed').textContent = dispSpeed.toFixed(1);
+      el('unit-speed-hero').textContent = spdUnit;
+      el('label-unit-toggle').textContent = spdUnit;
+
+      const cap = state.units === 'metric' ? 55 : 35;
+      const ratio = Math.min(1, Math.max(0, dispSpeed / cap));
+      el('speed-arc').style.strokeDashoffset = (ARC_LENGTH * (1 - ratio)).toFixed(1);
+
+      el('val-avg').textContent = dispAvg.toFixed(1);
+      el('val-max').textContent = dispMax.toFixed(1);
+      el('val-lap-count').textContent = state.laps;
+      el('pill-laps').classList.toggle('hidden', state.status === 'idle');
+
+      // Bento Grid
+      el('val-distance').textContent = (state.distanceKm * dm).toFixed(2);
+      el('unit-dist').textContent = state.units === 'metric' ? 'km' : 'mi';
+      el('val-time').textContent = fmtDuration(state.movingSeconds);
+      el('val-total-time').textContent = `Tot ${fmtDuration(state.totalSeconds)}`;
+
+      el('val-ele').textContent = state.altitudeM !== null ? Math.round(state.altitudeM * em) : '--';
+      el('unit-ele').textContent = state.units === 'metric' ? 'm' : 'ft';
+      el('val-grade').textContent = `${state.gradePct >= 0 ? '+' : ''}${state.gradePct.toFixed(1)}%`;
+
+      el('val-cadence').textContent = state.cadenceRpm !== null ? Math.round(state.cadenceRpm) : '--';
+      el('src-cadence').textContent = state.bleCscConnected ? 'BLE' : (state.simMode ? 'SIM' : '--');
+
+      el('val-hr').textContent = state.hrBpm !== null ? Math.round(state.hrBpm) : '--';
+      el('src-hr').textContent = state.bleHrConnected ? 'BLE' : (state.simMode ? 'SIM' : '--');
+
+      el('val-cal').textContent = Math.round(state.calories);
+      el('val-accuracy').textContent = state.accuracyM !== null ? `±${Math.round(state.accuracyM)}m` : '±--m';
+
+      // Status Header
+      const dot = el('status-dot');
+      const label = el('status-label');
+      dot.classList.remove('live-pulse');
+
+      if (state.status === 'recording') {
+        dot.style.backgroundColor = 'var(--gemini-blue)';
+        if (!state.ecoMode) dot.classList.add('live-pulse');
+        label.textContent = state.ecoMode
+          ? 'ECO Recording (3s)'
+          : (state.simMode ? 'SIM Recording' : 'GPS Recording');
+      } else if (state.status === 'paused') {
+        dot.style.backgroundColor = 'var(--status-amber)';
+        label.textContent = 'Paused';
+      } else if (state.ecoMode) {
+        dot.style.backgroundColor = 'var(--status-green)';
+        label.textContent = 'ECO Ready';
+      } else if (state.simMode) {
+        dot.style.backgroundColor = 'var(--status-green)';
+        label.textContent = 'SIM Ready';
+      } else if (state.accuracyM !== null && state.accuracyM <= 25) {
+        dot.style.backgroundColor = 'var(--status-green)';
+        label.textContent = 'GPS Locked';
+      } else {
+        dot.style.backgroundColor = 'var(--text-muted)';
+        label.textContent = 'GPS Ready';
+      }
+
+      // ECO button active style
+      const ecoBtn = el('btn-eco');
+      if (state.ecoMode) {
+        ecoBtn.style.background = 'var(--status-green)';
+        ecoBtn.style.color = '#000000';
+        ecoBtn.style.borderColor = 'transparent';
+      } else {
+        ecoBtn.style.background = 'var(--bg-pill)';
+        ecoBtn.style.color = 'var(--text-primary)';
+        ecoBtn.style.borderColor = 'var(--border-subtle)';
+      }
+
+      // SIM button active style
+      const simBtn = el('btn-sim');
+      if (state.simMode) {
+        simBtn.style.background = 'var(--gemini-grad)';
+        simBtn.style.color = '#FFFFFF';
+        simBtn.style.borderColor = 'transparent';
+      } else {
+        simBtn.style.background = 'var(--bg-pill)';
+        simBtn.style.color = 'var(--text-primary)';
+        simBtn.style.borderColor = 'var(--border-subtle)';
+      }
+
+      el('val-points').textContent = `${state.trackpoints.length} pts`;
+      updateNavigationOverlay();
+    }
+
+    // -------------------------------------------------------------------------
+    // POSITION INGESTION & TRACKING (Supports Low-Battery ECO Interval)
+    // -------------------------------------------------------------------------
+    function ingestPosition(lat, lon, ele, speedKmh, accuracyM) {
+      state.accuracyM = accuracyM;
+      if (ele !== null && ele !== undefined) {
+        state.prevAltitudeM = state.altitudeM;
+        state.altitudeM = ele;
+      }
+      if (speedKmh !== null && !isNaN(speedKmh)) {
+        state.speedKmh = Math.max(0, speedKmh);
+      }
+
+      if (map && userMarker) {
+        userMarker.setLatLng([lat, lon]);
+        if (state.autoFollowMap) {
+          map.setView([lat, lon], map.getZoom(), { animate: !state.ecoMode });
+        }
+      }
+
+      if (state.status === 'recording') {
+        if (state.speedKmh > state.maxSpeedKmh) state.maxSpeedKmh = state.speedKmh;
+
+        if (state.lastPoint) {
+          const dKm = haversineKm(state.lastPoint.lat, state.lastPoint.lon, lat, lon);
+          if (dKm > 0.0015 && dKm < 0.3) {
+            state.distanceKm += dKm;
+            if (state.prevAltitudeM !== null && state.altitudeM !== null) {
+              const dEle = state.altitudeM - state.prevAltitudeM;
+              if (dEle > 0) state.elevationGainM += dEle;
+              state.gradePct = Math.max(-20, Math.min(20, (dEle / (dKm * 1000)) * 100));
+            }
+          }
+        }
+        state.lastPoint = { lat, lon };
+        state.trackpoints.push({ lat, lon, ele: state.altitudeM ?? 0, time: new Date().toISOString() });
+
+        if (routePolyline) {
+          routePolyline.addLatLng([lat, lon]);
+        }
+      }
+      render();
+    }
+
+    function startRealGps() {
+      if (!navigator.geolocation) {
+        showToast('GPS unavailable — try SIM mode');
+        return;
+      }
+      stopRealGps();
+      // In ECO mode, allow 3-second cached GPS fixes to save battery
+      const maxAge = state.ecoMode ? 3000 : 1000;
+      state.watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          if (state.simMode) return;
+          const c = pos.coords;
+          ingestPosition(c.latitude, c.longitude, c.altitude, c.speed !== null ? c.speed * 3.6 : 0, c.accuracy);
+        },
+        (err) => showToast(`GPS Error: ${err.message}`),
+        { enableHighAccuracy: true, maximumAge: maxAge, timeout: 10000 }
+      );
+    }
+
+    function stopRealGps() {
+      if (state.watchId !== null) {
+        navigator.geolocation.clearWatch(state.watchId);
+        state.watchId = null;
+      }
+    }
+
+    function startSimulation() {
+      stopSimulation();
+      const stepSec = state.ecoMode ? 3 : 1;
+      state.simInterval = setInterval(() => {
+        if (!state.simMode) return;
+        if (state.status !== 'recording') {
+          state.accuracyM = 4;
+          if (!state.bleCscConnected) state.cadenceRpm = 0;
+          if (!state.bleHrConnected) state.hrBpm = 66;
+          render();
+          return;
+        }
+        state.simAngle += 0.09 * stepSec;
+        const speed = Math.max(10, 25 + Math.sin(state.simAngle * 0.65) * 9 + (Math.random() - 0.5) * 1.5);
+        const stepKm = (speed / 3600) * stepSec;
+        const headingRad = state.simAngle * 1.15;
+
+        state.simLat += (stepKm * Math.cos(headingRad)) / 111;
+        state.simLon += (stepKm * Math.sin(headingRad)) / (111 * Math.cos(state.simLat * Math.PI / 180));
+        const ele = 20 + Math.sin(state.simAngle * 0.8) * 14;
+
+        if (!state.bleCscConnected) state.cadenceRpm = 80 + Math.sin(state.simAngle) * 11;
+        if (!state.bleHrConnected) state.hrBpm = 140 + Math.sin(state.simAngle * 0.5) * 16;
+
+        ingestPosition(state.simLat, state.simLon, ele, speed, 4);
+      }, stepSec * 1000);
+    }
+
+    function stopSimulation() {
+      if (state.simInterval) {
+        clearInterval(state.simInterval);
+        state.simInterval = null;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // RIDE CONTROLS
+    // -------------------------------------------------------------------------
+    function startRide() {
+      state.status = 'recording';
+      state.movingSeconds = 0;
+      state.totalSeconds = 0;
+      state.laps = 1;
+      state.distanceKm = 0;
+      state.maxSpeedKmh = 0;
+      state.elevationGainM = 0;
+      state.gradePct = 0;
+      state.calories = 0;
+      state.trackpoints = [];
+      state.lastPoint = null;
+      if (routePolyline) routePolyline.setLatLngs([]);
+
+      el('bar-idle').classList.add('hidden');
+      el('bar-active').classList.remove('hidden');
+      el('bar-active').classList.add('flex');
+      el('btn-pause-resume').textContent = 'Pause';
+
+      clearInterval(state.timerInterval);
+      state.timerInterval = setInterval(() => {
+        if (state.status === 'recording') {
+          state.totalSeconds++;
+          if (state.speedKmh > 1.2 || state.simMode) {
+            state.movingSeconds++;
+            state.calories += (state.speedKmh * 0.0085) + 0.04;
+          }
+          render();
+        }
+      }, 1000);
+
+      if (state.simMode) startSimulation();
+      else startRealGps();
+      showToast(state.simMode ? 'Simulation started' : 'Ride started');
+      render();
+    }
+
+    function togglePauseResume() {
+      if (state.status === 'recording') {
+        state.status = 'paused';
+        state.speedKmh = 0;
+        el('btn-pause-resume').textContent = 'Resume';
+        showToast('Ride paused');
+      } else if (state.status === 'paused') {
+        state.status = 'recording';
+        el('btn-pause-resume').textContent = 'Pause';
+        showToast('Ride resumed');
+      }
+      render();
+    }
+
+    function resetIdle() {
+      state.status = 'idle';
+      state.speedKmh = 0;
+      clearInterval(state.timerInterval);
+      state.timerInterval = null;
+      el('bar-active').classList.add('hidden');
+      el('bar-active').classList.remove('flex');
+      el('bar-idle').classList.remove('hidden');
+      render();
+    }
+
+    // -------------------------------------------------------------------------
+    // SAVE, HISTORY & .GPX EXPORT
+    // -------------------------------------------------------------------------
+    function loadRides() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
+      catch { return []; }
+    }
+
+    function saveRide(exportGpx = false) {
+      const ride = {
+        id: Date.now(),
+        date: new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+        distanceKm: state.distanceKm,
+        movingSeconds: state.movingSeconds,
+        avgSpeedKmh: avgSpeedKmh(),
+        elevationGainM: state.elevationGainM,
+        trackpoints: state.trackpoints
+      };
+      const rides = loadRides();
+      rides.unshift(ride);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(rides));
+
+      if (exportGpx) downloadGpx(ride);
+      closeModal('modal-finish');
+      resetIdle();
+      showToast(exportGpx ? 'Saved & .GPX exported' : 'Ride saved locally');
+    }
+
+    function downloadGpx(ride) {
+      const pts = (ride.trackpoints || []).map(p =>
+        `      <trkpt lat="${p.lat.toFixed(6)}" lon="${p.lon.toFixed(6)}"><ele>${(p.ele || 0).toFixed(1)}</ele><time>${p.time}</time></trkpt>`
+      ).join('\n');
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Gemini Ride" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>Gemini Ride - ${ride.date}</name>
+    <type>cycling</type>
+    <trkseg>
+${pts}
+    </trkseg>
+  </trk>
+</gpx>`;
+      const blob = new Blob([xml], { type: 'application/gpx+xml' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `gemini-ride-${ride.id}.gpx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function renderHistory() {
+      const list = el('history-list');
+      const rides = loadRides();
+      if (!rides.length) {
+        list.innerHTML = `<div class="py-10 text-center text-xs" style="color: var(--text-muted);">No rides saved yet</div>`;
+        return;
+      }
+      const dm = distMult();
+      const sm = spdMult();
+      const du = state.units === 'metric' ? 'km' : 'mi';
+      const su = state.units === 'metric' ? 'km/h' : 'mph';
+
+      list.innerHTML = rides.map(r => `
+        <div class="p-3.5 rounded-2xl flex items-center justify-between gap-2" style="background-color: var(--bg-base); border: 1px solid var(--border-subtle);">
+          <div class="min-w-0">
+            <div class="text-sm font-medium truncate">${r.date}</div>
+            <div class="tabular-nums text-[11px] mt-0.5 flex flex-wrap gap-x-2.5 gap-y-0.5" style="color: var(--text-secondary);">
+              <span>${(r.distanceKm * dm).toFixed(2)} ${du}</span>
+              <span>${fmtDuration(r.movingSeconds)}</span>
+              <span>${(r.avgSpeedKmh * sm).toFixed(1)} ${su}</span>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button data-gpx="${r.id}" class="pill-btn px-3 py-1.5 rounded-full text-[11px] font-medium cursor-pointer">GPX</button>
+            <button data-del="${r.id}" class="pill-btn w-7 h-7 rounded-full text-[11px] flex items-center justify-center cursor-pointer" style="color: var(--status-red);" title="Delete">✕</button>
+          </div>
+        </div>
+      `).join('');
+
+      list.querySelectorAll('[data-gpx]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const ride = rides.find(x => x.id === Number(btn.dataset.gpx));
+          if (ride) { downloadGpx(ride); showToast('.GPX downloaded'); }
+        });
+      });
+
+      list.querySelectorAll('[data-del]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const updated = rides.filter(x => x.id !== Number(btn.dataset.del));
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+          renderHistory();
+          showToast('Ride deleted');
+        });
+      });
+    }
+
+    // -------------------------------------------------------------------------
+    // WEB BLUETOOTH SENSORS
+    // -------------------------------------------------------------------------
+    async function pairHr() {
+      if (!navigator.bluetooth) return showToast('Web Bluetooth unavailable');
+      try {
+        const device = await navigator.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }] });
+        const server = await device.gatt.connect();
+        const svc = await server.getPrimaryService('heart_rate');
+        const ch = await svc.getCharacteristic('heart_rate_measurement');
+        await ch.startNotifications();
+        ch.addEventListener('characteristicvaluechanged', (e) => {
+          const v = e.target.value;
+          state.hrBpm = (v.getUint8(0) & 0x01) ? v.getUint16(1, true) : v.getUint8(1);
+          render();
+        });
+        state.bleHrConnected = true;
+        el('ble-hr-status').textContent = `Connected: ${device.name || 'HR Sensor'}`;
+        el('ble-hr-status').style.color = 'var(--status-green)';
+        el('ble-badge-text').textContent = 'BLE●';
+        showToast('Heart Rate paired');
+      } catch { showToast('Pairing cancelled'); }
+    }
+
+    async function pairCsc() {
+      if (!navigator.bluetooth) return showToast('Web Bluetooth unavailable');
+      try {
+        const device = await navigator.bluetooth.requestDevice({ filters: [{ services: ['cycling_speed_and_cadence'] }] });
+        const server = await device.gatt.connect();
+        const svc = await server.getPrimaryService('cycling_speed_and_cadence');
+        const ch = await svc.getCharacteristic('csc_measurement');
+        await ch.startNotifications();
+        ch.addEventListener('characteristicvaluechanged', (e) => {
+          const v = e.target.value;
+          const flags = v.getUint8(0);
+          let off = 1;
+          if (flags & 0x01) off += 6;
+          if (flags & 0x02) {
+            const revs = v.getUint16(off, true);
+            const t = v.getUint16(off + 2, true);
+            if (state.lastCrankRevs !== null && state.lastCrankTime !== null) {
+              const dr = (revs - state.lastCrankRevs + 65536) % 65536;
+              const dt = ((t - state.lastCrankTime + 65536) % 65536) / 1024;
+              if (dt > 0) state.cadenceRpm = Math.min(200, (dr / dt) * 60);
+            }
+            state.lastCrankRevs = revs;
+            state.lastCrankTime = t;
+            render();
+          }
+        });
+        state.bleCscConnected = true;
+        el('ble-csc-status').textContent = `Connected: ${device.name || 'CSC Sensor'}`;
+        el('ble-csc-status').style.color = 'var(--status-green)';
+        el('ble-badge-text').textContent = 'BLE●';
+        showToast('Cadence sensor paired');
+      } catch { showToast('Pairing cancelled'); }
+    }
+
+    // -------------------------------------------------------------------------
+    // WAKE LOCK & MODALS
+    // -------------------------------------------------------------------------
+    async function toggleWakeLock() {
+      if (!('wakeLock' in navigator)) return showToast('Wake Lock unsupported');
+      try {
+        if (state.wakeLock) {
+          await state.wakeLock.release();
+          state.wakeLock = null;
+          el('wakelock-dot').style.backgroundColor = 'var(--text-muted)';
+          showToast('Screen awake off');
+        } else {
+          state.wakeLock = await navigator.wakeLock.request('screen');
+          el('wakelock-dot').style.backgroundColor = 'var(--status-green)';
+          showToast('Screen awake on');
+        }
+      } catch { showToast('Wake Lock denied'); }
+    }
+
+    function openModal(id) {
+      el(id).classList.remove('hidden');
+      el(id).classList.add('flex');
+    }
+    function closeModal(id) {
+      el(id).classList.add('hidden');
+      el(id).classList.remove('flex');
+    }
+
+    // -------------------------------------------------------------------------
+    // INITIALIZE EVENTS
+    // -------------------------------------------------------------------------
+    window.addEventListener('DOMContentLoaded', () => {
+      if (!navigator.bluetooth) el('ble-unsupported').classList.remove('hidden');
+      initMiniMap();
+      updateNetworkBadge();
+      window.addEventListener('online', updateNetworkBadge);
+      window.addEventListener('offline', updateNetworkBadge);
+
+      el('btn-eco').addEventListener('click', () => {
+        state.ecoMode = !state.ecoMode;
+        if (state.ecoMode && state.lightMode) {
+          state.lightMode = false;
+          document.body.classList.remove('light-mode');
+          el('icon-sun').classList.add('hidden');
+          el('icon-moon').classList.remove('hidden');
+        }
+        document.body.classList.toggle('eco-mode', state.ecoMode);
+        if (state.simMode) startSimulation();
+        else if (state.status === 'recording') startRealGps();
+        showToast(state.ecoMode ? 'ECO Low-Battery Mode ON (OLED + 3s GPS)' : 'ECO Mode OFF');
+        render();
+      });
+
+      el('btn-sim').addEventListener('click', () => {
+        state.simMode = !state.simMode;
+        if (state.simMode) { stopRealGps(); startSimulation(); showToast('SIM mode on'); }
+        else { stopSimulation(); if (state.status === 'recording') startRealGps(); showToast('SIM mode off'); }
+        render();
+      });
+
+      el('btn-cache-map').addEventListener('click', cacheSurroundingTiles);
+      el('btn-recenter').addEventListener('click', () => {
+        state.autoFollowMap = true;
+        if (map && userMarker) map.setView(userMarker.getLatLng(), 16);
+        showToast('Centered on rider');
+      });
+      el('btn-clear-pin').addEventListener('click', clearDestinationPin);
+
+      el('btn-ble').addEventListener('click', () => openModal('modal-ble'));
+      el('btn-pair-hr').addEventListener('click', pairHr);
+      el('btn-pair-csc').addEventListener('click', pairCsc);
+      el('btn-wakelock').addEventListener('click', toggleWakeLock);
+
+      el('btn-units').addEventListener('click', () => {
+        state.units = state.units === 'metric' ? 'imperial' : 'metric';
+        render();
+      });
+
+      el('btn-theme').addEventListener('click', () => {
+        if (state.ecoMode) {
+          state.ecoMode = false;
+          document.body.classList.remove('eco-mode');
+        }
+        state.lightMode = !state.lightMode;
+        document.body.classList.toggle('light-mode', state.lightMode);
+        el('icon-sun').classList.toggle('hidden', !state.lightMode);
+        el('icon-moon').classList.toggle('hidden', state.lightMode);
+        render();
+      });
+
+      el('btn-history').addEventListener('click', () => {
+        renderHistory();
+        openModal('modal-history');
+      });
+
+      el('btn-clear-history').addEventListener('click', () => {
+        localStorage.removeItem(STORAGE_KEY);
+        renderHistory();
+        showToast('History cleared');
+      });
+
+      el('btn-start').addEventListener('click', startRide);
+      el('btn-pause-resume').addEventListener('click', togglePauseResume);
+      el('btn-lap').addEventListener('click', () => {
+        state.laps++;
+        showToast(`Lap ${state.laps}`);
+        render();
+      });
+
+      el('btn-finish').addEventListener('click', () => {
+        el('sum-dist').textContent = `${(state.distanceKm * distMult()).toFixed(2)} ${state.units === 'metric' ? 'km' : 'mi'}`;
+        el('sum-time').textContent = fmtDuration(state.movingSeconds);
+        el('sum-avg').textContent = (avgSpeedKmh() * spdMult()).toFixed(1);
+        openModal('modal-finish');
+      });
+
+      el('btn-save-gpx').addEventListener('click', () => saveRide(true));
+      el('btn-save-local').addEventListener('click', () => saveRide(false));
+      el('btn-discard').addEventListener('click', () => {
+        closeModal('modal-finish');
+        resetIdle();
+        showToast('Ride discarded');
+      });
+
+      document.querySelectorAll('[data-close]').forEach(node => {
+        node.addEventListener('click', () => closeModal(node.dataset.close));
+      });
+
+      window.addEventListener('resize', () => { if (map) map.invalidateSize(); });
+      render();
+    });
+  </script>
+</body>
+</html>
